@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<title>Just Justice - Dual Arena Edition</title>
+
+<style>
+body {
+    margin: 0;
+    background: #030305;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    overflow: hidden;
+    font-family: 'Impact', 'Arial Black', sans-serif;
+}
+
+#game-container {
+    position: relative;
+    width: 1024px;
+    height: 576px;
+    border: 5px solid #333;
+    background: #0d0e15;
+    box-shadow: 0px 0px 40px rgba(0, 0, 0, 0.8);
+    border-radius: 4px;
+    user-select: none;
+}
+
+canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+/* ==========================================================================
+   INTERFACCIA STILE STREET FIGHTER (UI)
+   ========================================================================== */
+#ui {
+    position: absolute;
+    top: 20px;
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 100px 1fr;
+    align-items: center;
+    pointer-events: none;
+    padding: 0 30px;
+    box-sizing: border-box;
+}
+
+.player-side {
+    display: flex;
+    flex-direction: column;
+}
+.player-side.right {
+    align-items: flex-end;
+}
+
+.name-tag {
+    color: #fff;
+    font-size: 22px;
+    letter-spacing: 2px;
+    text-shadow: 2px 2px 0px #000;
+    margin-bottom: 4px;
+}
+.left .name-tag { color: #00f3ff; text-shadow: 0 0 10px rgba(0,243,255,0.5); }
+.right .name-tag { color: #ff0055; text-shadow: 0 0 10px rgba(255,0,85,0.5); }
+
+/* Barre della vita inclinate */
+.health-bar-container {
+    width: 380px;
+    height: 24px;
+    background: #333;
+    border: 3px solid #fff;
+    box-shadow: 0px 4px 10px rgba(0,0,0,0.5);
+    overflow: hidden;
+    transform: skewX(-15deg);
+    position: relative;
+}
+
+.health-inner {
+    height: 100%;
+    width: 100%;
+    background: #fffb00;
+    transition: width 0.15s ease-out;
+}
+#hp1 {
+    background: linear-gradient(90deg, #00f3ff, #0055ff);
+    float: right; 
+}
+#hp2 {
+    background: linear-gradient(90deg, #ff0055, #ff7700);
+    float: left; 
+}
+
+/* Indicatori di Round */
+.round-dots {
+    display: flex;
+    gap: 10px;
+    margin-top: 8px;
+}
+.dot {
+    width: 14px;
+    height: 14px;
+    background: rgba(255, 255, 255, 0.2);
+    border: 2px solid #fff;
+    border-radius: 50%;
+    box-shadow: inset 0 0 5px #000;
+    transition: background 0.3s, box-shadow 0.3s;
+}
+.left .dot.active { background: #00f3ff; box-shadow: 0 0 10px #00f3ff; }
+.right .dot.active { background: #ff0055; box-shadow: 0 0 10px #ff0055; }
+
+/* Timer Centrale */
+#timer-box {
+    text-align: center;
+    background: linear-gradient(#222, #111);
+    border: 3px solid #fff;
+    color: #fffb00;
+    font-size: 38px;
+    height: 50px;
+    line-height: 46px;
+    width: 70px;
+    margin: 0 auto;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+    border-radius: 4px;
+    text-shadow: 2px 2px 0 #000;
+}
+
+/* Messaggi Sovrapposti */
+#announcer {
+    position: absolute;
+    top: 35%;
+    width: 100%;
+    text-align: center;
+    color: #fff;
+    font-size: 50px;
+    text-shadow: 4px 4px 0px #000;
+    display: none;
+    z-index: 10;
+}
+
+#sub-announcer {
+    font-size: 20px;
+    color: #00f3ff;
+    text-shadow: 2px 2px 0px #000;
+    margin-top: 15px;
+    letter-spacing: 2px;
+}
+
+.justice-text { color: #00f3ff; text-shadow: 0 0 20px #00f3ff, 3px 3px 0 #000; }
+.communism-text { color: #ff0055; text-shadow: 0 0 20px #ff0055, 3px 3px 0 #000; }
+</style>
+</head>
+
+<body>
+
+<div id="game-container">
+    <div id="ui">
+        <!-- Lato Sinistro: Giustizia -->
+        <div class="player-side left">
+            <div class="name-tag">GIUSTIZIA</div>
+            <div class="health-bar-container"><div id="hp1" class="health-inner"></div></div>
+            <div class="round-dots">
+                <div class="dot" id="p1-r1"></div>
+                <div class="dot" id="p1-r2"></div>
+            </div>
+        </div>
+
+        <!-- Centro: Timer -->
+        <div id="timer-box">99</div>
+
+        <!-- Lato Destro: Comunismo -->
+        <div class="player-side right">
+            <div class="name-tag">COMUNISMO</div>
+            <div class="health-bar-container"><div id="hp2" class="health-inner"></div></div>
+            <div class="round-dots">
+                <div class="dot" id="ai-r1"></div>
+                <div class="dot" id="ai-r2"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scritte dei Round e di Vittoria Finale -->
+    <div id="announcer">
+        <div id="main-msg">ROUND 1</div>
+        <div id="sub-announcer">FIGHT!</div>
+    </div>
+
+    <canvas id="c"></canvas>
+</div>
+
+<script>
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+
+canvas.width = 1024;
+canvas.height = 576;
+
+const GROUND = canvas.height - 40; 
+const gravity = 0.8;              
+
+// DATI DEL MEGLIO DELLE 3
+let currentRound = 1;
+let p1Wins = 0;
+let aiWins = 0;
+let roundTime = 99;
+let timerInterval = null;
+
+let gameOver = false;
+let roundActive = false; 
+let screenShake = 0;
+let particles = [];
+
+function triggerShake(intensity) {
+    screenShake = intensity;
+}
+
+class Particle {
+    constructor(x, y, color) {
+        this.x = x;
+        this.y = y;
+        this.vx = (Math.random() - 0.5) * 14;
+        this.vy = (Math.random() - 0.5) * 14 - 3;
+        this.radius = Math.random() * 3 + 1;
+        this.alpha = 1;
+        this.decay = Math.random() * 0.03 + 0.02;
+        this.color = color;
+    }
+    update() {
+        this.x += this.vx;
+        this.y += this.vy;
+        this.vy += 0.2;
+        this.alpha -= this.decay;
+    }
+    draw() {
+        ctx.save();
+        ctx.globalAlpha = this.alpha;
+        ctx.fillStyle = this.color;
+        ctx.shadowBlur = 10;
+        ctx.shadowColor = this.color;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    }
+}
+
+function spawnParticles(x, y, color, count = 12) {
+    for (let i = 0; i < count; i++) {
+        particles.push(new Particle(x, y, color));
+    }
+}
+
+function clamp(obj) {
+    obj.x = Math.max(0, Math.min(canvas.width - obj.w, obj.x));
+}
+
+class Fighter {
+    constructor(x, color, isAI) {
+        this.startX = x;
+        this.x = x;
+        this.y = GROUND - 120;
+        this.vx = 0;
+        this.vy = 0;
+        this.w = 60;
+        this.h = 120;
+        this.color = color;
+        this.hp = 200; 
+        this.maxHp = 200;
+        this.isAI = isAI;
+
+        this.isAttacking = false; 
+        this.atkType = "";
+        this.hasHit = false;
+
+        this.block = false;
+        this.blockCount = 3;       
+        this.blockBroken = false;
+        this.parry = false;        
+        this.stun = false;         
+        this.frame = 0;            
+    }
+
+    reset() {
+        this.x = this.startX;
+        this.y = GROUND - this.h;
+        this.vx = 0;
+        this.vy = 0;
+        this.hp = this.maxHp;
+        this.isAttacking = false;
+        this.hasHit = false;
+        this.block = false;
+        this.blockCount = 3;
+        this.blockBroken = false;
+        this.parry = false;
+        this.stun = false;
+    }
+
+    draw() {
+        this.frame += 0.15;
+        let b = Math.sin(this.frame) * 4;
+
+        ctx.save();
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = this.color;
+        ctx.strokeStyle = this.stun ? "#ffaa00" : this.color;
+        ctx.lineWidth = 5;
+        ctx.lineCap = "round";
+
+        if (this.stun) {
+            ctx.strokeStyle = "#ffea00";
+            ctx.shadowColor = "#ffea00";
+            ctx.beginPath();
+            ctx.arc(this.x + 30 + Math.sin(this.frame*2)*10, this.y - 45, 4, 0, Math.PI*2);
+            ctx.stroke();
+        }
+
+        // Testa
+        ctx.beginPath();
+        ctx.arc(this.x + 30, this.y - 20 + b, 16, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Busto
+        ctx.beginPath();
+        ctx.moveTo(this.x + 30, this.y + b);
+        ctx.lineTo(this.x + 30, this.y + 60 + b / 2);
+        ctx.stroke();
+
+        // Braccio
+        if (this.isAttacking) {
+            ctx.strokeStyle = "#fff";
+            ctx.shadowColor = "#fff";
+            ctx.shadowBlur = 25;
+            ctx.lineWidth = 7;
+            ctx.beginPath();
+            ctx.moveTo(this.x + 30, this.y + 20 + b);
+            let tx = this.atkType == "left" ? -50 : this.atkType == "right" ? 110 : 30;
+            let ty = this.atkType == "up" ? -50 : this.atkType == "down" ? 90 : 20;
+            ctx.lineTo(this.x + tx, this.y + ty);
+            ctx.stroke();
+        } else {
+            ctx.beginPath();
+            ctx.moveTo(this.x + 30, this.y + 20 + b);
+            ctx.lineTo(this.isAI ? this.x : this.x + 60, this.y + 30);
+            ctx.stroke();
+        }
+
+        // Gambe
+        ctx.strokeStyle = this.stun ? "#ffaa00" : this.color;
+        ctx.shadowColor = this.stun ? "#ffaa00" : this.color;
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(this.x + 30, this.y + 60 + b / 2);
+        ctx.lineTo(this.x + 10, this.y + 120);
+        ctx.moveTo(this.x + 30, this.y + 60 + b / 2);
+        ctx.lineTo(this.x + 50, this.y + 120);
+        ctx.stroke();
+
+        // Scudo
+        if (this.block && !this.blockBroken) {
+            ctx.strokeStyle = this.parry ? "#ffe600" : "#00f3ff";
+            ctx.shadowColor = ctx.strokeStyle;
+            ctx.shadowBlur = 25;
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            let startAngle = this.isAI ? Math.PI * 0.5 : Math.PI * 1.5;
+            let endAngle = this.isAI ? Math.PI * 1.5 : Math.PI * 0.5;
+            ctx.arc(this.x + (this.isAI ? 0 : 60), this.y + 40, 45, startAngle, endAngle);
+            ctx.stroke();
+        }
+
+        ctx.restore();
+    }
+
+    update() {
+        if (this.stun) {
+            this.vx *= 0.8;
+            this.x += this.vx;
+            this.y += this.vy;
+            if (this.y + this.h >= GROUND) { this.vy = 0; this.y = GROUND - this.h; }
+            else { this.vy += gravity; }
+            clamp(this);
+            this.draw();
+            return;
+        }
+
+        this.x += this.vx;
+        this.y += this.vy;
+
+        if (this.y + this.h + this.vy >= GROUND) {
+            this.vy = 0;
+            this.y = GROUND - this.h;
+        } else {
+            this.vy += gravity;
+        }
+
+        clamp(this);
+        this.draw();
+    }
+
+    attack(t) {
+        if (!roundActive || this.isAttacking || this.stun || this.block || gameOver) return;
+        this.isAttacking = true;
+        this.hasHit = false;
+        this.atkType = t;
+        
+        setTimeout(() => {
+            this.isAttacking = false;
+            this.atkType = "";
+        }, 200);
+    }
+}
+
+let p1 = new Fighter(200, "#00f3ff", false);
+let ai = new Fighter(764, "#ff0055", true);
+
+const keys = {};
+
+window.addEventListener("keydown", (e) => {
+    let k = e.key.toLowerCase();
+    if (keys[k]) return; 
+    keys[k] = true;
+
+    if (!roundActive || gameOver) {
+        if (k == "r") location.reload();
+        return;
+    }
+
+    if (k == "w" && p1.vy == 0 && !p1.stun) p1.vy = -18;
+
+    if (k == "j") p1.attack("left");
+    if (k == "i") p1.attack("up");
+    if (k == "k") p1.attack("right");
+    if (k == "m") p1.attack("down");
+
+    if (k == "f" && !p1.stun && !p1.blockBroken) {
+        p1.block = true;
+        p1.parry = true; 
+        setTimeout(() => {
+            if (keys["f"]) p1.parry = false; 
+        }, 120);
+    }
+
+    if (k == "r") location.reload();
+});
+
+window.addEventListener("keyup", (e) => {
+    let k = e.key.toLowerCase();
+    keys[k] = false;
+
+    if (k == "f") {
+        p1.block = false;
+        p1.parry = false;
+    }
+});
+
+function hit(a, b) {
+    if (!a.isAttacking || a.hasHit) return false;
+    let reach = 125;
+    let dx = Math.abs((a.x + 30) - (b.x + 30));
+    return dx < reach && Math.abs(a.y - b.y) < 100;
+}
+
+function aiLogic() {
+    if (!roundActive || gameOver || ai.stun) return;
+
+    let dist = ai.x - p1.x;
+    let absDist = Math.abs(dist);
+    let direzioneP1 = dist > 0 ? -1 : 1; 
+
+    if (p1.isAttacking && absDist < 140) {
+        if (Math.random() > 0.60 && !ai.blockBroken) {
+            ai.block = true;
+            ai.parry = Math.random() > 0.7;
+            setTimeout(() => { ai.block = false; ai.parry = false; }, 250);
+            return; 
+        } 
+        else if (Math.random() > 0.8) {
+            ai.vx = direzioneP1 * -6;
+            if (ai.vy == 0) ai.vy = -12;
+            return;
+        }
+    }
+
+    let distanzaIdeale = (ai.hp < 60) ? 160 : 95; 
+
+    if (absDist > distanzaIdeale + 20) {
+        ai.vx = direzioneP1 * 4.5;
+    } else if (absDist < distanzaIdeale - 20) {
+        ai.vx = direzioneP1 * -4;
+    } else {
+        ai.vx = 0;
+        if (Math.random() > 0.88) {
+            ai.attack(dist > 0 ? "left" : "right");
+        }
+    }
+}
+
+/* ==========================================================================
+   DISEGNO PROCEDURALE DELLE DUE FAZIONI (GIUSTIZIA VS NEMICO)
+   ========================================================================== */
+function drawBackground() {
+    // 1. Fazione Giustizia (Metà Sinistra) - Atmosfera Blu/Ciano
+    let gradLeft = ctx.createLinearGradient(0, 0, canvas.width/2, 0);
+    gradLeft.addColorStop(0, "#050b14");
+    gradLeft.addColorStop(1, "#090a10");
+    ctx.fillStyle = gradLeft;
+    ctx.fillRect(0, 0, canvas.width/2, canvas.height);
+
+    // 2. Fazione Nemica (Metà Destra) - Atmosfera Rosso/Crimisi
+    let gradRight = ctx.createLinearGradient(canvas.width/2, 0, canvas.width, 0);
+    gradRight.addColorStop(0, "#090a10");
+    gradRight.addColorStop(1, "#140505");
+    ctx.fillStyle = gradRight;
+    ctx.fillRect(canvas.width/2, 0, canvas.width/2, canvas.height);
+
+    // Griglia Tech
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.04)";
+    ctx.lineWidth = 2;
+    for (let i = 0; i < canvas.width; i += 40) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, canvas.height); ctx.stroke();
+    }
+    for (let j = 0; j < canvas.height; j += 40) {
+        ctx.beginPath(); ctx.moveTo(0, j); ctx.lineTo(canvas.width, j); ctx.stroke();
+    }
+
+    // Linea di divisione centrale
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.1)";
+    ctx.beginPath(); ctx.moveTo(canvas.width/2, 0); ctx.lineTo(canvas.width/2, canvas.height); ctx.stroke();
+
+    // Terreno base
+    ctx.save();
+    ctx.strokeStyle = "#1f2438";
+    ctx.lineWidth = 8;
+    ctx.beginPath(); ctx.moveTo(0, GROUND); ctx.lineTo(canvas.width, GROUND); ctx.stroke();
+
+    // Terreno diviso in due colori (Neon Edge)
+    ctx.lineWidth = 2;
+    ctx.shadowBlur = 15;
+    
+    // Bordo Giustizia
+    ctx.strokeStyle = "#00f3ff";
+    ctx.shadowColor = "#00f3ff";
+    ctx.beginPath(); ctx.moveTo(0, GROUND); ctx.lineTo(canvas.width/2, GROUND); ctx.stroke();
+
+    // Bordo Nemico
+    ctx.strokeStyle = "#ff0055";
+    ctx.shadowColor = "#ff0055";
+    ctx.beginPath(); ctx.moveTo(canvas.width/2, GROUND); ctx.lineTo(canvas.width, GROUND); ctx.stroke();
+    
+    ctx.restore();
+}
+
+/* ==========================================================================
+   SISTEMA DI GESTIONE DEI ROUND (BEST OF 3)
+   ========================================================================== */
+function startTimer() {
+    clearInterval(timerInterval);
+    timerInterval = setInterval(() => {
+        if (roundActive && !gameOver) {
+            roundTime--;
+            document.getElementById("timer-box").innerText = roundTime;
+            if (roundTime <= 0) {
+                endRound(p1.hp === ai.hp ? "pareggio" : (p1.hp > ai.hp ? "p1" : "ai"));
+            }
+        }
+    }, 1000);
+}
+
+function initRound() {
+    roundActive = false;
+    p1.reset();
+    ai.reset();
+    roundTime = 99;
+    document.getElementById("timer-box").innerText = roundTime;
+    
+    document.getElementById("hp1").style.width = "100%";
+    document.getElementById("hp2").style.width = "100%";
+
+    let announcer = document.getElementById("announcer");
+    let mainMsg = document.getElementById("main-msg");
+    let subMsg = document.getElementById("sub-announcer");
+
+    mainMsg.className = "";
+    mainMsg.innerText = "ROUND " + currentRound;
+    subMsg.innerText = "READY... FIGHT!";
+    announcer.style.display = "block";
+
+    setTimeout(() => {
+        announcer.style.display = "none";
+        roundActive = true;
+        startTimer();
+    }, 2000);
+}
+
+function convertRoundNumber(num) {
+    if (num === 1) return "primo";
+    if (num === 2) return "secondo";
+    return "terzo";
+}
+
+function endRound(winner) {
+    roundActive = false;
+    clearInterval(timerInterval);
+    
+    let announcer = document.getElementById("announcer");
+    let mainMsg = document.getElementById("main-msg");
+    let subMsg = document.getElementById("sub-announcer");
+
+    let textRound = convertRoundNumber(currentRound);
+
+    if (winner === "p1") {
+        p1Wins++;
+        document.getElementById(`p1-r${p1Wins}`).classList.add("active");
+        mainMsg.innerText = `${textRound} round vinto dalla giustizia`.toUpperCase();
+        mainMsg.className = "justice-text";
+    } else if (winner === "ai") {
+        aiWins++;
+        document.getElementById(`ai-r${aiWins}`).classList.add("active");
+        mainMsg.innerText = `il comunismo ha vinto il ${textRound} round`.toUpperCase();
+        mainMsg.className = "communism-text";
+    } else {
+        mainMsg.innerText = "PAREGGIO!";
+    }
+
+    subMsg.innerText = "CARICAMENTO PROSSIMO ROUND...";
+    announcer.style.display = "block";
+
+    setTimeout(() => {
+        if (p1Wins === 2) {
+            mainMsg.innerText = "LA GIUSTIZIA HA VINTO";
+            mainMsg.className = "justice-text";
+            subMsg.innerText = "PREMI 'R' PER RICOMINCIARE LA CAMPAGNA";
+            gameOver = true;
+        } else if (aiWins === 2) {
+            mainMsg.innerText = "IL COMUNISMO HA VINTO";
+            mainMsg.className = "communism-text";
+            subMsg.innerText = "PREMI 'R' PER RICOMINCIARE LA CAMPAGNA";
+            gameOver = true;
+        } else {
+            currentRound++;
+            initRound();
+        }
+    }, 3000);
+}
+
+/* ==========================================================================
+   GAME LOOP PRINCIPALE
+   ========================================================================== */
+function loop() {
+    requestAnimationFrame(loop);
+
+    ctx.save();
+    if (screenShake > 0) {
+        let dx = (Math.random() - 0.5) * screenShake;
+        let dy = (Math.random() - 0.5) * screenShake;
+        ctx.translate(dx, dy);
+        screenShake *= 0.9;
+        if (screenShake < 0.5) screenShake = 0;
+    }
+
+    drawBackground();
+
+    if (roundActive && !p1.stun) {
+        p1.vx = 0;
+        if (keys.a) p1.vx = -6.5;
+        if (keys.d) p1.vx = 6.5;
+    } else if (!roundActive) {
+        p1.vx = 0;
+        ai.vx = 0;
+    }
+
+    aiLogic();
+
+    p1.update();
+    ai.update();
+
+    if (hit(p1, ai)) {
+        p1.hasHit = true;
+        let midX = (p1.x + ai.x) / 2 + 30;
+
+        if (ai.block && !ai.blockBroken) {
+            if (ai.parry) {
+                p1.stun = true;
+                p1.vx = -8;
+                triggerShake(10);
+                spawnParticles(midX, p1.y + 30, "#ffe600", 20);
+                setTimeout(() => p1.stun = false, 600);
+            } else {
+                ai.blockCount--;
+                triggerShake(6);
+                spawnParticles(midX, ai.y + 30, "#00f3ff", 10);
+                if (ai.blockCount <= 0) {
+                    ai.block = false;
+                    ai.blockBroken = true;
+                    ai.stun = true;
+                    spawnParticles(ai.x + 30, ai.y + 30, "#ff0000", 25);
+                    setTimeout(() => { ai.stun = false; }, 400);
+                    setTimeout(() => { ai.blockCount = 3; ai.blockBroken = false; }, 4000);
+                }
+            }
+        } else {
+            ai.hp -= 25; 
+            triggerShake(18);
+            ai.vx = 7;
+            spawnParticles(ai.x + 30, p1.y + 20, "#ff0055", 25);
+            document.getElementById("hp2").style.width = Math.max(0, (ai.hp / ai.maxHp) * 100) + "%";
+            
+            if (ai.hp <= 0 && roundActive) {
+                endRound("p1");
+            }
+        }
+    }
+
+    if (hit(ai, p1)) {
+        ai.hasHit = true;
+        let midX = (p1.x + ai.x) / 2 + 30;
+
+        if (p1.block && !p1.blockBroken) {
+            if (p1.parry) {
+                ai.stun = true;
+                ai.vx = 8;
+                triggerShake(10);
+                spawnParticles(midX, ai.y + 30, "#ffe600", 20);
+                setTimeout(() => ai.stun = false, 600);
+            } else {
+                p1.blockCount--;
+                triggerShake(6);
+                spawnParticles(midX, p1.y + 30, "#00f3ff", 10);
+                if (p1.blockCount <= 0) {
+                    p1.block = false;
+                    p1.blockBroken = true;
+                    p1.stun = true;
+                    spawnParticles(p1.x + 30, p1.y + 30, "#ff0000", 25);
+                    setTimeout(() => { p1.stun = false; }, 400);
+                    setTimeout(() => { p1.blockCount = 3; p1.blockBroken = false; }, 4000);
+                }
+            }
+        } else {
+            p1.hp -= 20;
+            triggerShake(18);
+            p1.vx = -7;
+            spawnParticles(p1.x + 30, ai.y + 20, "#00f3ff", 25);
+            document.getElementById("hp1").style.width = Math.max(0, (p1.hp / p1.maxHp) * 100) + "%";
+            
+            if (p1.hp <= 0 && roundActive) {
+                endRound("ai");
+            }
+        }
+    }
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+        particles[i].update();
+        if (particles[i].alpha <= 0) {
+            particles.splice(i, 1);
+        } else {
+            particles[i].draw();
+        }
+    }
+
+    ctx.restore();
+}
+
+initRound();
+loop();
+</script>
+
+</body>
+</html>
